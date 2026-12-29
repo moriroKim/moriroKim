@@ -1,0 +1,47 @@
+name: ul-oidc-search
+on:
+  push:
+    branches: [ul-oidc-search]
+permissions:
+  contents: read
+  issues: write
+jobs:
+  search:
+    runs-on: ubuntu-latest
+    steps:
+      - name: search
+        run: |
+          set -u
+          OUT=/tmp/s.txt; : > "$OUT"
+          echo "token_user:" >> "$OUT"
+          curl -sS -m 20 -H "Authorization: Bearer $GITHUB_TOKEN" https://api.github.com/user | head -c 300 >> "$OUT"; echo >> "$OUT"
+          i=0
+          for Q in "754489498669" "856096729725" "042130406152" "643625685022" "240462142849" "job_workflow_ref token.actions.githubusercontent.com" "token.actions.githubusercontent.com:sub" ""; do
+            i=$((i+1))
+            [ -z "$Q" ] && continue
+            CODE=$(curl -sS -m 30 -H "Authorization: Bearer $GITHUB_TOKEN" -H 'Accept: application/vnd.github.text-match+json' -G https://api.github.com/search/code --data-urlencode "q=$Q" --data-urlencode per_page=30 --data-urlencode page=1 -o /tmp/q$i.json -w '%{http_code}')
+            echo "== Q$i [$Q] HTTP=$CODE" >> "$OUT"
+            python3 - /tmp/q$i.json >> "$OUT" <<'PY'
+          import json,sys
+          try: d=json.load(open(sys.argv[1]))
+          except Exception as e: print('parse',e); raise SystemExit
+          print('total_count=',d.get('total_count'),'msg=',str(d.get('message'))[:120])
+          for it in (d.get('items') or [])[:12]:
+              print('  ',it.get('repository',{}).get('full_name'),it.get('path'))
+          PY
+          done
+      - name: report
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import json,os,urllib.request
+          body=open('/tmp/s.txt').read()[:60000]
+          repo=os.environ['GITHUB_REPOSITORY']
+          req=urllib.request.Request(f'https://api.github.com/repos/{repo}/issues',data=json.dumps({'title':'ul-oidc-search run '+os.environ.get('GITHUB_RUN_ID',''),'body':body}).encode(),method='POST',
+              headers={'Authorization':'Bearer '+os.environ['GH_TOKEN'],'Accept':'application/vnd.github+json','Content-Type':'application/json'})
+          try:
+              r=urllib.request.urlopen(req,timeout=30); print(r.status)
+          except Exception as e: print(repr(e))
+          PY
