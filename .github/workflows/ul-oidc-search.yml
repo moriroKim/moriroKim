@@ -1,4 +1,4 @@
-name: ul-oidc-search3
+name: ul-oidc-search4
 on:
   push:
     branches: [ul-oidc-search]
@@ -8,6 +8,7 @@ permissions:
 jobs:
   search:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - name: search
         env:
@@ -15,12 +16,14 @@ jobs:
         run: |
           exec 2>&1
           OUT=/tmp/s.txt; : > "$OUT"
-          { echo "== whoami"; curl -sS -m 20 -w '\nHTTP=%{http_code}\n' -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/user | head -c 400; } | tee -a "$OUT"
+          echo "sleeping for rate window" | tee -a "$OUT"
+          sleep 90
           i=0
-          for Q in "754489498669" "856096729725" "042130406152" "643625685022" "240462142849" "job_workflow_ref" "token.actions.githubusercontent.com"; do
+          for Q in "754489498669" "856096729725" "042130406152" "643625685022" "240462142849"; do
             i=$((i+1))
-            CODE=$(curl -sS -m 30 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github.text-match+json' -G https://api.github.com/search/code --data-urlencode "q=$Q" --data-urlencode per_page=30 -o /tmp/q$i.json -w '%{http_code}')
-            { echo "== Q$i [$Q] HTTP=$CODE bytes=$(wc -c < /tmp/q$i.json)"; head -c 300 /tmp/q$i.json; echo; grep -o '"full_name":"[^"]*"' /tmp/q$i.json | sort -u | head -15; } | tee -a "$OUT"
+            CODE=$(curl -sS -m 60 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github.text-match+json' -G https://api.github.com/search/code --data-urlencode "q=$Q" --data-urlencode per_page=30 --data-urlencode page=1 -o /tmp/q$i.json -w '%{http_code}')
+            { echo "== Q$i [$Q] HTTP=$CODE bytes=$(wc -c < /tmp/q$i.json)"; head -c 200 /tmp/q$i.json; echo; grep -o '"full_name":"[^"]*"' /tmp/q$i.json | sort -u | head -20; } | tee -a "$OUT"
+            sleep 80
           done
           echo "== done" | tee -a "$OUT"
       - name: report
@@ -32,9 +35,8 @@ jobs:
           import json,os,urllib.request
           body=open('/tmp/s.txt').read()[:60000]
           repo=os.environ['GITHUB_REPOSITORY']
-          req=urllib.request.Request(f'https://api.github.com/repos/{repo}/issues',data=json.dumps({'title':'ul-oidc-search3 run '+os.environ.get('GITHUB_RUN_ID',''),'body':body}).encode(),method='POST',
+          req=urllib.request.Request(f'https://api.github.com/repos/{repo}/issues',data=json.dumps({'title':'ul-oidc-search4 run '+os.environ.get('GITHUB_RUN_ID',''),'body':body}).encode(),method='POST',
               headers={'Authorization':'Bearer '+os.environ['GH_TOKEN'],'Accept':'application/vnd.github+json','Content-Type':'application/json'})
-          try:
-              print(urllib.request.urlopen(req,timeout=30).status)
+          try: print(urllib.request.urlopen(req,timeout=30).status)
           except Exception as e: print(repr(e))
           PY
