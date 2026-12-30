@@ -1,0 +1,19 @@
+name: ul-passly-probe
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  id-token: write
+  contents: read
+  issues: write
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: identity-and-oidc
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/passly_probe.sh
